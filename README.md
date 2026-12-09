@@ -4,6 +4,12 @@ Professionally useless. Builds AI tools anyway.
 
 TouchBack is a small menu-bar app that puts leftover Codex, Cursor, and Grok Bot quota on the Touch Bar as three quiet meters. It is not a general Touch Bar customizer.
 
+## Touch Bar style
+
+![Touch Bar style: big percentage, colored by usage.](previews/touchback-015-a-usage.png)
+
+Touch Bar style: big percentage, colored by usage.
+
 ## Install
 
 Download `TouchBack-universal.zip` from the latest GitHub Actions build, unzip, and move `TouchBack.app` to Applications. The first build is ad-hoc signed; macOS may ask you to open it from Finder via Open.
