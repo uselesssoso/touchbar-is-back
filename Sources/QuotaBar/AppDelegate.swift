@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 import TouchBarPrivate
 
@@ -146,7 +147,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         }
 
         let item = NSCustomTouchBarItem(identifier: identifier)
-        let view = QuotaStripView(frame: NSRect(x: 0, y: 0, width: 140, height: 30))
+        let view = QuotaStripView(
+            frame: NSRect(x: 0, y: 0, width: 140, height: 30),
+            isFirst: identifier == .quotaCodex,
+            showsTrailingDivider: identifier != .quotaGrok
+        )
         if let meter = quotas.meters.first(where: { $0.id == meterId }) {
             view.update(meter)
         }
@@ -156,74 +161,187 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     }
 }
 
-final class QuotaStripView: NSView {
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let valueLabel = NSTextField(labelWithString: "n/a")
-    private let resetLabel = NSTextField(labelWithString: "")
-    private let track = NSView()
-    private let fill = NSView()
+/// Style A "用量变色" (approved 2026-12-09): big condensed Anton percentage, small "%" at its
+/// upper right, service name + English reset line to the right, no progress bar, short hairline
+/// divider at the trailing edge between groups. The big number is colored by usage.
+enum UsagePalette {
+    // Approved colors on black.
+    static let low = NSColor(srgbRed: 147.0 / 255.0, green: 195.0 / 255.0, blue: 154.0 / 255.0, alpha: 1)     // < 50%  sage green
+    static let medium = NSColor(srgbRed: 226.0 / 255.0, green: 182.0 / 255.0, blue: 104.0 / 255.0, alpha: 1)  // 50–80% honey amber
+    static let high = NSColor(srgbRed: 229.0 / 255.0, green: 140.0 / 255.0, blue: 122.0 / 255.0, alpha: 1)    // > 80%  terracotta red
+    static let unavailable = NSColor(white: 0.62, alpha: 1)                                          // n/a: neutral gray
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.cornerRadius = 6
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+    /// `percent` is the rounded integer that is displayed, so the color always matches the digits.
+    static func color(forPercent percent: Int) -> NSColor {
+        if percent < 50 { return low }
+        if percent <= 80 { return medium }
+        return high
+    }
+}
 
-        titleLabel.font = NSFont.systemFont(ofSize: 9, weight: .medium)
-        titleLabel.textColor = .white
-        valueLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular)
-        valueLabel.textColor = .white
-        valueLabel.alignment = .right
-        resetLabel.font = NSFont.systemFont(ofSize: 8, weight: .regular)
-        resetLabel.textColor = NSColor.white.withAlphaComponent(0.7)
+/// Loads the bundled Anton (SIL OFL 1.1) and registers it for this process only.
+enum BundledFonts {
+    private static var registered = false
 
-        for label in [titleLabel, valueLabel, resetLabel] {
-            label.isBezeled = false
-            label.drawsBackground = false
-            label.isEditable = false
-            label.lineBreakMode = .byTruncatingTail
-            addSubview(label)
+    static func anton(ofSize size: CGFloat) -> NSFont {
+        registerAntonIfNeeded()
+        if let font = NSFont(name: "Anton-Regular", size: size) ?? NSFont(name: "Anton", size: size) {
+            return font
         }
+        // Fallback if the font file is missing: tall condensed system font, keeps the layout readable.
+        return NSFont.systemFont(ofSize: size, weight: .heavy)
+    }
 
-        track.wantsLayer = true
-        track.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
-        track.layer?.cornerRadius = 1.15
-        fill.wantsLayer = true
-        fill.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.85).cgColor
-        fill.layer?.cornerRadius = 1.15
-        addSubview(track)
-        track.addSubview(fill)
+    private static func registerAntonIfNeeded() {
+        guard !registered else { return }
+        registered = true
+        guard let url = Bundle.main.url(forResource: "Anton-Regular", withExtension: "ttf") else { return }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
+}
+
+final class QuotaStripView: NSView {
+    /// Layout copied from the approved HTML mock (1 CSS px = 1 pt). Distances are from the top of the 30 pt strip.
+    private enum Layout {
+        static let stripHeight: CGFloat = 30
+        static let leadingInsetFirst: CGFloat = 14     // Codex, next to the system close box
+        static let leadingInsetOther: CGFloat = 22     // Cursor, Grok Bot, after the divider
+        static let numberSize: CGFloat = 27            // Anton
+        static let signSize: CGFloat = 12              // Anton "%"
+        static let numberLetterSpacing: CGFloat = 0.3
+        static let signGap: CGFloat = 1.5              // gap between digits and "%"
+        static let numberBaselineFromTop: CGFloat = 26.5
+        static let signBaselineFromTop: CGFloat = 14.5 // "%" line box starts 2 pt below the number line box
+        static let metaGap: CGFloat = 11               // gap between the "%" and the text block
+        static let nameSize: CGFloat = 9.5
+        static let nameLetterSpacing: CGFloat = 0.2
+        static let nameBaselineFromTop: CGFloat = 13
+        static let resetSize: CGFloat = 8
+        static let resetBaselineFromTop: CGFloat = 24
+        static let dividerInset: CGFloat = 7           // divider runs from 7 pt to 23 pt from the top
+        static let dividerWidth: CGFloat = 1
+    }
+
+    private let leadingInset: CGFloat
+    private let showsTrailingDivider: Bool
+
+    private var title = ""
+    private var resetText = ""
+    private var percent: Int?
+
+    /// - Parameters:
+    ///   - isFirst: true for the leftmost group (Codex).
+    ///   - showsTrailingDivider: false for the rightmost group (Grok Bot).
+    init(frame frameRect: NSRect, isFirst: Bool, showsTrailingDivider: Bool) {
+        self.leadingInset = isFirst ? Layout.leadingInsetFirst : Layout.leadingInsetOther
+        self.showsTrailingDivider = showsTrailingDivider
+        super.init(frame: frameRect)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private var fraction: CGFloat = 0
-
     override var intrinsicContentSize: NSSize { NSSize(width: 140, height: 30) }
 
-    override func layout() {
-        super.layout()
-        let inset: CGFloat = 8
-        let width = bounds.width
-        titleLabel.frame = NSRect(x: inset, y: 17, width: width * 0.55, height: 11)
-        valueLabel.frame = NSRect(x: width * 0.5, y: 17, width: width * 0.5 - inset, height: 11)
-        resetLabel.frame = NSRect(x: inset, y: 6, width: width - inset * 2, height: 10)
-        let barHeight: CGFloat = 2.3
-        track.frame = NSRect(x: inset, y: 2.5, width: width - inset * 2, height: barHeight)
-        fill.frame = NSRect(x: 0, y: 0, width: max(0, track.bounds.width * fraction), height: barHeight)
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let height = bounds.height
+        // Keep the approved vertical placement if the system gives a strip taller than 30 pt.
+        let topShift = max(0, (height - Layout.stripHeight) / 2)
+        func baselineY(fromTop: CGFloat) -> CGFloat { height - topShift - fromTop }
+
+        let numberColor: NSColor
+        let numberText: String
+        if let percent {
+            numberColor = UsagePalette.color(forPercent: percent)
+            numberText = "\(percent)"
+        } else {
+            numberColor = UsagePalette.unavailable
+            numberText = "n/a"
+        }
+
+        var x = leadingInset
+        let numberWidth = Self.drawText(
+            numberText,
+            font: BundledFonts.anton(ofSize: Layout.numberSize),
+            color: numberColor,
+            letterSpacing: Layout.numberLetterSpacing,
+            at: CGPoint(x: x, y: baselineY(fromTop: Layout.numberBaselineFromTop)),
+            in: context
+        )
+        x += numberWidth
+
+        if percent != nil {
+            x += Layout.signGap
+            let signWidth = Self.drawText(
+                "%",
+                font: BundledFonts.anton(ofSize: Layout.signSize),
+                color: numberColor,
+                letterSpacing: 0,
+                at: CGPoint(x: x, y: baselineY(fromTop: Layout.signBaselineFromTop)),
+                in: context
+            )
+            x += signWidth
+        }
+
+        x += Layout.metaGap
+        Self.drawText(
+            title,
+            font: NSFont.systemFont(ofSize: Layout.nameSize, weight: .medium),
+            color: .white,
+            letterSpacing: Layout.nameLetterSpacing,
+            at: CGPoint(x: x, y: baselineY(fromTop: Layout.nameBaselineFromTop)),
+            in: context
+        )
+        Self.drawText(
+            resetText,
+            font: NSFont.systemFont(ofSize: Layout.resetSize, weight: .regular),
+            color: NSColor(white: 1, alpha: 0.55),
+            letterSpacing: 0,
+            at: CGPoint(x: x, y: baselineY(fromTop: Layout.resetBaselineFromTop)),
+            in: context
+        )
+
+        if showsTrailingDivider {
+            context.saveGState()
+            context.setFillColor(NSColor(white: 1, alpha: 0.16).cgColor)
+            let dividerHeight = max(0, height - 2 * Layout.dividerInset)
+            context.fill(CGRect(x: bounds.width - Layout.dividerWidth, y: Layout.dividerInset,
+                                width: Layout.dividerWidth, height: dividerHeight))
+            context.restoreGState()
+        }
+    }
+
+    /// Draws `text` with its baseline at `origin` and returns the advance width (including letter spacing).
+    @discardableResult
+    private static func drawText(_ text: String, font: NSFont, color: NSColor, letterSpacing: CGFloat,
+                                 at origin: CGPoint, in context: CGContext) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color
+        ]
+        if letterSpacing != 0 {
+            attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = letterSpacing
+        }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        context.saveGState()
+        context.textMatrix = .identity
+        context.textPosition = origin
+        CTLineDraw(line, context)
+        context.restoreGState()
+        return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
     }
 
     func update(_ meter: Meter) {
-        titleLabel.stringValue = meter.id
+        title = meter.id
         if let used = meter.used {
-            valueLabel.stringValue = "\(Int((used * 100).rounded()))%"
-            fraction = CGFloat(used)
+            percent = Int((used * 100).rounded())
         } else {
-            valueLabel.stringValue = "n/a"
-            fraction = 0
+            percent = nil
         }
-        resetLabel.stringValue = meter.reset ?? ""
-        needsLayout = true
+        resetText = meter.reset ?? ""
+        needsDisplay = true
     }
 }
 
