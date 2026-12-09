@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     private var quotaTouchBar: NSTouchBar?
     private var trayItem: NSCustomTouchBarItem?
     private var stripViews: [String: QuotaStripView] = [:]
+    private var golfView: GolfView?
+    private var golfMode = false
     private var observers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Show quotas", action: #selector(showPanel), keyEquivalent: "")
         menu.addItem(withTitle: "Show on Touch Bar", action: #selector(presentTouchBarAgain), keyEquivalent: "t")
+        menu.addItem(withTitle: "Fingertip golf", action: #selector(toggleGolf), keyEquivalent: "g")
         menu.addItem(withTitle: "Refresh", action: #selector(refresh), keyEquivalent: "r")
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Quit", action: #selector(quit), keyEquivalent: "q")
@@ -81,6 +84,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     @objc func presentTouchBarAgain() {
         guard let bar = quotaTouchBar else { return }
         _ = QBPresentSystemModalTouchBar(bar, 0, .quotaTray)
+    }
+
+    /// Swaps the items of the already-presented Touch Bar between the quota strips and fingertip golf.
+    /// The overlay itself is never dismissed or re-presented.
+    @objc func toggleGolf() {
+        guard let bar = quotaTouchBar else { return }
+        golfMode.toggle()
+        if golfMode {
+            bar.defaultItemIdentifiers = [.golfStrip]
+            golfView?.wake()
+        } else {
+            golfView?.sleep()
+            bar.defaultItemIdentifiers = [.quotaCodex, .quotaCursor, .quotaGrok]
+        }
     }
 
     private func installTouchBar() {
@@ -142,6 +159,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
             let item = NSCustomTouchBarItem(identifier: identifier)
             item.view = NSButton(title: "◉", target: self, action: #selector(presentTouchBarAgain))
             return item
+        case .golfStrip:
+            let item = NSCustomTouchBarItem(identifier: identifier)
+            let view = GolfView(frame: NSRect(x: 0, y: 0, width: 1030, height: 30))
+            view.onToggleTap = { [weak self] in
+                // Let the touch finish before the bar's items are swapped.
+                Task { @MainActor in
+                    self?.toggleGolf()
+                }
+            }
+            golfView = view
+            item.view = view
+            golfView?.wake()
+            return item
         default:
             return nil
         }
@@ -154,6 +184,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         )
         if let meter = quotas.meters.first(where: { $0.id == meterId }) {
             view.update(meter)
+        }
+        if identifier == .quotaGrok {
+            // Hidden switch: the far-right end of the strip toggles fingertip golf.
+            view.onToggleTap = { [weak self] in
+                Task { @MainActor in
+                    self?.toggleGolf()
+                }
+            }
         }
         stripViews[meterId] = view
         item.view = view
@@ -241,6 +279,36 @@ final class QuotaStripView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var intrinsicContentSize: NSSize { NSSize(width: 140, height: 30) }
+
+    /// 0.1.6: when set, a tap in the far-right `toggleWidth` points of this strip fires the callback.
+    /// Invisible; only the right-most strip gets it. Drawing is untouched.
+    var onToggleTap: (() -> Void)? {
+        didSet { allowedTouchTypes = onToggleTap == nil ? [] : [.direct] }
+    }
+    private static let toggleWidth: CGFloat = 40
+    private var toggleTouchID: (any NSObjectProtocol)?
+
+    override func touchesBegan(with event: NSEvent) {
+        guard onToggleTap != nil, toggleTouchID == nil else { return }
+        for touch in event.touches(matching: .began, in: self)
+        where touch.location(in: self).x >= bounds.width - Self.toggleWidth {
+            toggleTouchID = touch.identity
+            return
+        }
+    }
+
+    override func touchesEnded(with event: NSEvent) {
+        guard let id = toggleTouchID else { return }
+        for touch in event.touches(matching: .ended, in: self) where touch.identity.isEqual(id) {
+            toggleTouchID = nil
+            if touch.location(in: self).x >= bounds.width - Self.toggleWidth { onToggleTap?() }
+            return
+        }
+    }
+
+    override func touchesCancelled(with event: NSEvent) {
+        toggleTouchID = nil
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
