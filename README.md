@@ -30,6 +30,10 @@ Newer Cursor builds store that session encrypted (`cursor-safe-storage`). The ap
 
 A menu-bar extra is almost never the frontmost app, so the public Touch Bar API would hide the meters as soon as you switched away. This app uses the same undocumented Control Strip / system-modal Touch Bar entry points other Touch Bar utilities use, so the meters can stay up during normal use. Those entry points are not documented by Apple and may break after a macOS update. The menu-bar panel still works if the Touch Bar presentation is missing.
 
+## Fingertip golf
+
+Tap the far right edge to switch. Flick a ball. There is a hole. No score. Obviously.
+
 ## Build a universal app
 
 On a Mac with Xcode (or on GitHub Actions), run `./scripts/build-app.sh`. It builds arm64 and x86_64 slices and combines them with `lipo`. The workflow on `macos-15-intel` uploads `TouchBack-universal.zip`. Set a `DEVELOPER_ID_APPLICATION` repository secret to sign with Developer ID; otherwise CI applies an ad-hoc signature. Minimum macOS is 13.0. The app is meant to run on Intel Macs still on macOS 14, including 14.6.1.
