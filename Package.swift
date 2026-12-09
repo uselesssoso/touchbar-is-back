@@ -26,6 +26,10 @@ let package = Package(
             name: "QuotaBar",
             dependencies: ["TouchBarPrivate", "OSCrypt"],
             path: "Sources/QuotaBar",
+            resources: [
+                .copy("Resources/Anton-Regular.ttf"),
+                .copy("Resources/Anton-OFL.txt")
+            ],
             linkerSettings: [
                 .linkedFramework("Security")
             ]
