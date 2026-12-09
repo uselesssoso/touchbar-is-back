@@ -63,9 +63,9 @@ cat > TouchBack.app/Contents/Info.plist <<'PLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.5</string>
+  <string>0.1.6</string>
   <key>CFBundleVersion</key>
-  <string>7</string>
+  <string>8</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>
@@ -87,3 +87,84 @@ fi
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent TouchBack.app TouchBack-universal.zip
 file TouchBack.app/Contents/MacOS/QuotaBar
 lipo -info TouchBack.app/Contents/MacOS/QuotaBar
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
