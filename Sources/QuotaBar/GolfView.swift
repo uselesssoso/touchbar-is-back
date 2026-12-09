@@ -7,7 +7,7 @@ extension NSTouchBarItem.Identifier {
 /// Fingertip golf (0.1.6). A direct port of the web prototype `fingertip-golf.html`.
 ///
 /// The simulation runs in the prototype's own units: the strip is 60 units tall (so a ball has
-/// radius 10, the hole radius 13, and the emoji fonts are 34 and 26). One unit is `bounds.height / 60`
+/// radius 10, the hole radius 13, and the ⛳️ emoji font is 32). One unit is `bounds.height / 60`
 /// points, so on the real 30 pt strip everything is drawn at half size, the same proportions the
 /// prototype has on its 2170 x 60 canvas. Velocities are units per 60 fps frame, exactly as in the JS.
 ///
@@ -81,7 +81,6 @@ final class GolfView: NSView {
 
     private var emojiUnit: CGFloat = 0
     private var holeText = NSAttributedString()
-    private var flagText = NSAttributedString()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -150,7 +149,7 @@ final class GolfView: NSView {
 
     private func moveHole() {
         holeX = 200 + CGFloat.random(in: 0..<1) * max(1, fieldWidth - 400)
-        holeY = 16 + CGFloat.random(in: 0..<1) * 28
+        holeY = 26 + CGFloat.random(in: 0..<1) * 18
     }
 
     // MARK: Animation
@@ -390,8 +389,7 @@ final class GolfView: NSView {
     private func refreshEmoji(unit u: CGFloat) {
         guard emojiUnit != u else { return }
         emojiUnit = u
-        holeText = NSAttributedString(string: "\u{1F573}\u{FE0F}", attributes: [.font: emojiFont(size: 34 * u)])
-        flagText = NSAttributedString(string: "\u{1F6A9}", attributes: [.font: emojiFont(size: 26 * u)])
+        holeText = NSAttributedString(string: "\u{26F3}\u{FE0F}", attributes: [.font: emojiFont(size: 32 * u)])
     }
 
     private func drawCentered(_ text: NSAttributedString, x: CGFloat, y: CGFloat) {
@@ -408,8 +406,8 @@ final class GolfView: NSView {
 
         let u = unit
         refreshEmoji(unit: u)
-        drawCentered(holeText, x: holeX * u, y: (holeY + 4) * u)
-        drawCentered(flagText, x: (holeX + 9) * u, y: (holeY - 12) * u)
+        // ⛳️: the cup sits near the bottom of the glyph, so lift the glyph to put the cup on the hole.
+        drawCentered(holeText, x: holeX * u, y: (holeY - 9) * u)
 
         for ball in balls where !ball.gone {
             let scale: CGFloat = ball.sink > 0 ? max(0, 1 - ball.sink) : 1
