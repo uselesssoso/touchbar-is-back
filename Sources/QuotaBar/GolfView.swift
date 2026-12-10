@@ -79,9 +79,6 @@ final class GolfView: NSView {
     private var timer: Timer?
     private var lastTick: TimeInterval = 0
 
-    private var emojiUnit: CGFloat = 0
-    private var holeText = NSAttributedString()
-
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         allowedTouchTypes = [.direct]
@@ -382,32 +379,130 @@ final class GolfView: NSView {
 
     // MARK: Drawing
 
-    private func emojiFont(size: CGFloat) -> NSFont {
-        NSFont(name: "AppleColorEmoji", size: size) ?? NSFont.systemFont(ofSize: size)
+    // Web course look (fingertip-golf): textured fairway, rough on the long edges,
+    // an olive green around the cup, and the Noto ⛳️ image with its cup on the hole.
+    private static let tileU: CGFloat = 120
+    private static let roughBand: CGFloat = 0.08 * H * 1.6
+    private static let greenR: CGFloat = 15
+    // Web proportion is ~10.6 units, which is only a few pixels on the 30 pt strip and reads as a speck.
+    // 36 units keeps the Noto red flag and lime green readable without clipping when the cup is high (holeY >= 26).
+    private static let flagBox: CGFloat = 36
+    private static let flagCupFX: CGFloat = 66.76 / 128
+    private static let flagCupFY: CGFloat = 87.33 / 128
+
+    private lazy var fairwayTile = Self.bundledImage("golf-fairway")
+    private lazy var roughTile = Self.bundledImage("golf-rough")
+    private lazy var greenTile = Self.bundledImage("golf-green")
+    private lazy var flagImage = Self.bundledImage("golf-flag")
+
+    private static func bundledImage(_ name: String) -> NSImage? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }
+        return NSImage(contentsOf: url)
     }
 
-    private func refreshEmoji(unit u: CGFloat) {
-        guard emojiUnit != u else { return }
-        emojiUnit = u
-        holeText = NSAttributedString(string: "\u{26F3}\u{FE0F}", attributes: [.font: emojiFont(size: 32 * u)])
+    private static func imul(_ a: UInt32, _ b: UInt32) -> UInt32 { a &* b }
+
+    private static func hash2(_ i: Int, _ j: Int, _ salt: Int) -> CGFloat {
+        var h = imul(UInt32(bitPattern: Int32(truncatingIfNeeded: i)), 374761393)
+        h ^= imul(UInt32(bitPattern: Int32(truncatingIfNeeded: j)), 668265263)
+        h ^= imul(UInt32(bitPattern: Int32(truncatingIfNeeded: salt)), 2246822519)
+        h = imul(h ^ (h >> 13), 1274126177)
+        return CGFloat(h ^ (h >> 16)) / 4294967296
     }
 
-    private func drawCentered(_ text: NSAttributedString, x: CGFloat, y: CGFloat) {
+    private static func vnoise(_ x: CGFloat, _ y: CGFloat, _ salt: Int) -> CGFloat {
+        let i = floor(x), j = floor(y)
+        var fx = x - i, fy = y - j
+        fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
+        let ii = Int(i), jj = Int(j)
+        let a = hash2(ii, jj, salt), b = hash2(ii + 1, jj, salt)
+        let c = hash2(ii, jj + 1, salt), d = hash2(ii + 1, jj + 1, salt)
+        return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy
+    }
+
+    private func drawTiled(_ image: NSImage?, unit u: CGFloat) {
+        guard let image else { return }
+        let tileW = Self.tileU * u
+        let tileH = Self.H * u
+        var x: CGFloat = 0
+        let hints: [NSImageRep.HintKey: Any] = [.interpolation: NSImageInterpolation.none.rawValue]
+        while x < bounds.width {
+            image.draw(in: NSRect(x: x, y: 0, width: tileW, height: tileH),
+                       from: .zero, operation: .copy, fraction: 1,
+                       respectFlipped: true, hints: hints)
+            x += tileW
+        }
+    }
+
+    private func drawCourse(unit u: CGFloat) {
+        let context = NSGraphicsContext.current?.cgContext
+        context?.setFillColor(NSColor(srgbRed: 21/255, green: 21/255, blue: 21/255, alpha: 1).cgColor)
+        context?.fill(bounds)
+        drawTiled(fairwayTile, unit: u)
+
+        let rw = Self.roughBand * u
+        for side in 0...1 {
+            let band = side == 0
+                ? NSRect(x: 0, y: 0, width: bounds.width, height: rw)
+                : NSRect(x: 0, y: bounds.height - rw, width: bounds.width, height: rw)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: band).addClip()
+            drawTiled(roughTile, unit: u)
+            // Fade the inner edge of the rough back into the fairway, outer edge stays rough.
+            let inner = side == 0 ? NSPoint(x: 0, y: rw) : NSPoint(x: 0, y: bounds.height - rw)
+            let outer = side == 0 ? NSPoint(x: 0, y: 0) : NSPoint(x: 0, y: bounds.height)
+            let dark = NSColor(srgbRed: 21/255, green: 21/255, blue: 21/255, alpha: 0.85)
+            let clear = NSColor(srgbRed: 21/255, green: 21/255, blue: 21/255, alpha: 0)
+            if let gradient = NSGradient(starting: dark, ending: clear) {
+                gradient.draw(from: inner, to: outer, options: [])
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        // Olive green around the cup. Shape matches the web blob for hole 1.
+        let path = NSBezierPath()
+        let gn = 28
+        for i in 0...gn {
+            let a = CGFloat(i) / CGFloat(gn) * .pi * 2
+            let k = 0.82 + 0.3 * Self.vnoise(cos(a) * 1.6 + 3.1, sin(a) * 1.6, 51)
+            let x = (holeX + cos(a) * Self.greenR * k) * u
+            let y = (holeY + sin(a) * Self.greenR * k * 0.9) * u
+            let pt = NSPoint(x: x, y: y)
+            if i == 0 { path.move(to: pt) } else { path.line(to: pt) }
+        }
+        path.close()
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        drawTiled(greenTile, unit: u)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func drawFlag(unit u: CGFloat) {
+        let box = Self.flagBox * u
+        let rect = NSRect(x: holeX * u - Self.flagCupFX * box,
+                          y: holeY * u - Self.flagCupFY * box,
+                          width: box, height: box)
+        if let flagImage {
+            let hints: [NSImageRep.HintKey: Any] = [.interpolation: NSImageInterpolation.high.rawValue]
+            flagImage.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
+                           respectFlipped: true, hints: hints)
+            return
+        }
+        // Fallback only if the bundled Noto flag is missing.
+        let text = NSAttributedString(string: "\u{26F3}\u{FE0F}", attributes: [
+            .font: NSFont(name: "AppleColorEmoji", size: 32 * u) ?? NSFont.systemFont(ofSize: 32 * u)
+        ])
         let size = text.size()
-        text.draw(at: NSPoint(x: x - size.width / 2, y: y - size.height / 2))
+        text.draw(at: NSPoint(x: holeX * u - size.width / 2, y: (holeY - 9) * u - size.height / 2))
     }
 
     override func draw(_ dirtyRect: NSRect) {
         syncGeometry()
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(NSColor.black.cgColor)
-        context.fill(bounds)
-        guard ready else { return }
-
         let u = unit
-        refreshEmoji(unit: u)
-        // ⛳️: the cup sits near the bottom of the glyph, so lift the glyph to put the cup on the hole.
-        drawCentered(holeText, x: holeX * u, y: (holeY - 9) * u)
+        drawCourse(unit: u)
+        guard ready else { return }
+        drawFlag(unit: u)
 
         for ball in balls where !ball.gone {
             let scale: CGFloat = ball.sink > 0 ? max(0, 1 - ball.sink) : 1
