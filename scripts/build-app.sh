@@ -65,7 +65,7 @@ cat > TouchBack.app/Contents/Info.plist <<'PLIST'
   <key>CFBundleShortVersionString</key>
   <string>0.1.6</string>
   <key>CFBundleVersion</key>
-  <string>8</string>
+  <string>9</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>

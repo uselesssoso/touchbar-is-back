@@ -161,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
             return item
         case .golfStrip:
             let item = NSCustomTouchBarItem(identifier: identifier)
-            let view = GolfView(frame: NSRect(x: 0, y: 0, width: 1030, height: 30))
+            let view = GolfView(frame: NSRect(x: 0, y: 0, width: 480, height: 30))
             view.onToggleTap = { [weak self] in
                 // Let the touch finish before the bar's items are swapped.
                 Task { @MainActor in

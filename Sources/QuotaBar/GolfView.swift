@@ -83,13 +83,23 @@ final class GolfView: NSView {
         super.init(frame: frameRect)
         allowedTouchTypes = [.direct]
         wantsRestingTouches = false
+        setContentHuggingPriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // Keep the item inside the visible stretch even if the bar tries to give it 1030 pt.
+        let cap = widthAnchor.constraint(lessThanOrEqualToConstant: 620)
+        cap.priority = .required
+        cap.isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: 1030, height: 30) }
+    // 1030 pt is wider than the Touch Bar area left beside the system close box and the
+    // Control Strip, so the right part of the strip was clipped: two of the five balls and
+    // the hidden switch back to the quota bar sat off-screen. A small preferred width plus
+    // low compression resistance lets the item shrink to the space that is actually visible.
+    override var intrinsicContentSize: NSSize { NSSize(width: 480, height: 30) }
 
     private var unit: CGFloat { bounds.height / Self.H }
 
@@ -125,9 +135,20 @@ final class GolfView: NSView {
 
     // MARK: Geometry
 
+    /// Width of the strip that is actually on screen, in points. The item can be laid out
+    /// wider than the visible Touch Bar and clipped; the play field and the switch must stay
+    /// inside the visible part.
+    private var visibleWidth: CGFloat {
+        let visible = visibleRect.width
+        if visible > Self.toggleWidth + 40, visible < bounds.width - 0.5 {
+            return visible
+        }
+        return bounds.width
+    }
+
     private func syncGeometry() {
-        guard bounds.height > 0, bounds.width > Self.toggleWidth + 40 else { return }
-        let newWidth = (bounds.width - Self.toggleWidth) / unit
+        guard bounds.height > 0, visibleWidth > Self.toggleWidth + 40 else { return }
+        let newWidth = (visibleWidth - Self.toggleWidth) / unit
         if !ready {
             fieldWidth = newWidth
             balls = Self.startPositions.enumerated().map { index, p in
@@ -141,6 +162,10 @@ final class GolfView: NSView {
             for i in balls.indices { balls[i].x *= factor }
             holeX *= factor
             fieldWidth = newWidth
+            for i in balls.indices {
+                balls[i].x = min(max(balls[i].x, Self.R), max(Self.R, fieldWidth - Self.R))
+            }
+            holeX = min(max(holeX, 40), max(40, fieldWidth - 40))
         }
     }
 
@@ -305,7 +330,7 @@ final class GolfView: NSView {
     }
 
     private func inToggleZone(_ touch: NSTouch) -> Bool {
-        touch.location(in: self).x >= bounds.width - Self.toggleWidth
+        touch.location(in: self).x >= visibleWidth - Self.toggleWidth
     }
 
     override func touchesBegan(with event: NSEvent) {
