@@ -28,7 +28,11 @@ let package = Package(
             path: "Sources/QuotaBar",
             resources: [
                 .copy("Resources/Anton-Regular.ttf"),
-                .copy("Resources/Anton-OFL.txt")
+                .copy("Resources/Anton-OFL.txt"),
+                .copy("Resources/golf-fairway.png"),
+                .copy("Resources/golf-rough.png"),
+                .copy("Resources/golf-green.png"),
+                .copy("Resources/golf-flag.png")
             ],
             linkerSettings: [
                 .linkedFramework("Security")

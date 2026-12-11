@@ -31,7 +31,7 @@ cp "$ICON_SRC" TouchBack.app/Contents/Resources/AppIcon.icns
 # Bundled Anton font (SIL OFL 1.1) for the Touch Bar percentage, plus its license.
 # Copied straight into Contents/Resources so Bundle.main finds it.
 FONT_DIR="$ROOT/Sources/QuotaBar/Resources"
-for f in Anton-Regular.ttf Anton-OFL.txt; do
+for f in Anton-Regular.ttf Anton-OFL.txt golf-fairway.png golf-rough.png golf-green.png golf-flag.png; do
   if [[ ! -f "$FONT_DIR/$f" ]]; then
     echo "missing bundled font file: $FONT_DIR/$f" >&2
     exit 1
@@ -63,9 +63,9 @@ cat > TouchBack.app/Contents/Info.plist <<'PLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.5</string>
+  <string>0.1.6</string>
   <key>CFBundleVersion</key>
-  <string>7</string>
+  <string>9</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>
