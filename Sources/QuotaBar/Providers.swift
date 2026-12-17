@@ -90,7 +90,9 @@ enum CodexQuota {
             return 1 - remaining / 100
         }
         if let used = number(fields, "usedPercent") ?? number(fields, "usagePercent") {
-            return used > 1 ? used / 100 : used
+            // Percent fields are already 0...100, including values at or below 1.
+            // Treating <= 1 as a ratio turns 1% into 100% and 0.4% into 40%.
+            return used / 100
         }
         if let remaining = number(fields, "remaining"), let limit = number(fields, "limit"), limit > 0 {
             return 1 - remaining / limit
@@ -411,7 +413,9 @@ enum CursorSessionQuota {
             ?? number(fields, "totalPercentUsed")
             ?? number(fields, "autoPercentUsed")
             ?? number(fields, "percentUsed") {
-            return used > 1 ? used / 100 : used
+            // Percent fields are already 0...100, including values at or below 1.
+            // Treating <= 1 as a ratio turns 1% into 100% and 0.4% into 40%.
+            return used / 100
         }
         return nil
     }
