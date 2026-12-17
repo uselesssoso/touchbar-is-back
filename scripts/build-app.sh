@@ -63,7 +63,7 @@ cat > TouchBack.app/Contents/Info.plist <<'PLIST'
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.6</string>
+  <string>0.1.7</string>
   <key>CFBundleVersion</key>
   <string>10</string>
   <key>LSMinimumSystemVersion</key>
